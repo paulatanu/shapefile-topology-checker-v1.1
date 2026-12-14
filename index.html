@@ -948,13 +948,13 @@
         leafletMap = L.map("map", { preferCanvas: true }).setView([22.57, 88.36], 7);
         const darkTiles = L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
           attribution: "&copy; OpenStreetMap &copy; CARTO", maxZoom: 20
-        }).addTo(leafletMap);
+        });
         const osmTiles = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
           attribution: "&copy; OpenStreetMap", maxZoom: 20
         });
         const satTiles = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
           attribution: "&copy; Esri", maxZoom: 19
-        });
+        }).addTo(leafletMap);
         L.control.layers({ "Dark GIS": darkTiles, "OpenStreetMap": osmTiles, "Esri Satellite": satTiles }).addTo(leafletMap);
       }
 
