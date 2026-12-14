@@ -1,0 +1,1177 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TopoGuard GIS — Shapefile Topology QC Suite</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- JSZip for Instant Pre-Flight Archive Inspection -->
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <!-- SheetJS for Multi-Sheet Excel (.xlsx) Export -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- Leaflet Map -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      background: radial-gradient(circle at top left, #0f172a 0%, #090d16 55%, #020617 100%);
+      color: #f8fafc;
+      min-height: 100vh;
+    }
+    .glass {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(51, 65, 85, 0.75);
+    }
+    .step-pulse {
+      animation: pulse-ring 1.5s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+    @keyframes pulse-ring {
+      0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.6); }
+      70% { box-shadow: 0 0 0 8px rgba(56, 189, 248, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+    }
+    .custom-scroll::-webkit-scrollbar { width: 7px; height: 7px; }
+    .custom-scroll::-webkit-scrollbar-track { background: #0f172a; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: #334155; border-radius: 99px; }
+    .leaflet-container { background: #0b1120; border-radius: 0.75rem; }
+  </style>
+</head>
+<body class="antialiased selection:bg-sky-500/30">
+
+  <!-- Top Navigation Bar -->
+  <header class="sticky top-0 z-40 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-emerald-500 flex items-center justify-center shadow-lg shadow-sky-500/20">
+          <i data-lucide="layers" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white leading-tight">
+            TopoGuard GIS <span class="text-xs font-medium px-2 py-0.5 ml-1 rounded-full bg-sky-500/15 text-sky-400 border border-sky-500/30">v2.0 WebWorker</span>
+          </h1>
+          <p class="text-xs text-slate-400 hidden sm:block">Zero-Freeze Browser Shapefile Topology Validator • 100% Local & Private</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <!-- Engine Status Pill -->
+        <div id="enginePill" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-300 border border-amber-500/30">
+          <span id="engineDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+          <span id="engineText">Loading GIS Engine...</span>
+        </div>
+
+        <button onclick="toggleGuideModal(true)" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+          <i data-lucide="book-open" class="w-3.5 h-3.5 text-sky-400"></i>
+          <span>GIS Standards Guide</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workbench Grid -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+    <!-- ================= LEFT COLUMN: Upload, Pre-Flight & Settings ================= -->
+    <section class="lg:col-span-5 space-y-5">
+
+      <!-- 1. File Upload Zone -->
+      <div class="glass rounded-2xl p-5 shadow-xl">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+            <i data-lucide="upload-cloud" class="w-4 h-4 text-sky-400"></i>
+            1. Upload Zipped Shapefile (.zip)
+          </h2>
+          <span class="text-[11px] text-slate-400">No server upload • Runs locally</span>
+        </div>
+
+        <div id="dropZone" class="relative border-2 border-dashed border-slate-700 hover:border-sky-500/70 rounded-xl p-6 text-center transition cursor-pointer bg-slate-900/50">
+          <input type="file" id="zipInput" accept=".zip" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+          <div class="flex flex-col items-center gap-2 pointer-events-none">
+            <div class="w-11 h-11 rounded-full bg-sky-500/10 border border-sky-500/20 flex items-center justify-center">
+              <i data-lucide="folder-archive" class="w-5 h-5 text-sky-400"></i>
+            </div>
+            <p id="dropLabel" class="text-sm font-medium text-slate-200">Click to browse or drag & drop a <code class="text-sky-400">.zip</code> file</p>
+            <p class="text-xs text-slate-400">Must include <code>.shp</code>, <code>.shx</code>, <code>.dbf</code>, and ideally <code>.prj</code></p>
+          </div>
+        </div>
+
+        <!-- Instant Pre-Flight Diagnostic Checkpoints -->
+        <div id="preflightPanel" class="hidden mt-4 pt-4 border-t border-slate-800 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Pre-Flight Archive Checkpoints</span>
+            <span id="estTimeBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">Est: --</span>
+          </div>
+
+          <!-- Multi-Shapefile Selector (shown if >1 .shp inside ZIP) -->
+          <div id="multiShpWrap" class="hidden">
+            <label class="text-xs text-amber-300 block mb-1">Multiple shapefiles found — select target layer:</label>
+            <select id="shpSelector" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white"></select>
+          </div>
+
+          <ul id="checkpointList" class="space-y-1.5 text-xs"></ul>
+        </div>
+      </div>
+
+      <!-- 2. Presets, Tolerances & Rules -->
+      <div class="glass rounded-2xl p-5 shadow-xl space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+            <i data-lucide="sliders-horizontal" class="w-4 h-4 text-emerald-400"></i>
+            2. Tolerances & Topology Rules
+          </h2>
+          <button onclick="toggleGuideModal(true)" class="text-[11px] text-sky-400 hover:underline">Which standard?</button>
+        </div>
+
+        <!-- 1-Click Standard Presets -->
+        <div>
+          <label class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block mb-1.5">Quick Standard Presets</label>
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" onclick="applyPreset(0.001, 0.1, 0.0005, 'cadastral')" id="preset-cadastral"
+              class="preset-btn px-2 py-2 rounded-lg border border-slate-700 bg-slate-900/70 hover:border-sky-500/60 text-left transition">
+              <div class="text-xs font-semibold text-white">Cadastral</div>
+              <div class="text-[10px] text-slate-400 font-mono">0.001m • 0.1m²</div>
+            </button>
+            <button type="button" onclick="applyPreset(0.05, 1.0, 0.0005, 'census')" id="preset-census"
+              class="preset-btn px-2 py-2 rounded-lg border border-sky-500 bg-sky-500/15 text-left transition">
+              <div class="text-xs font-semibold text-sky-300">Admin / Census</div>
+              <div class="text-[10px] text-sky-200/80 font-mono">0.05m • 1.0m²</div>
+            </button>
+            <button type="button" onclick="applyPreset(0.5, 10.0, 0.001, 'regional')" id="preset-regional"
+              class="preset-btn px-2 py-2 rounded-lg border border-slate-700 bg-slate-900/70 hover:border-sky-500/60 text-left transition">
+              <div class="text-xs font-semibold text-white">Regional</div>
+              <div class="text-[10px] text-slate-400 font-mono">0.50m • 10m²</div>
+            </button>
+          </div>
+        </div>
+
+        <!-- Numeric Parameters with Expandable Guidance -->
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-xs text-slate-300 flex items-center justify-between mb-1">
+              <span>Cluster Tolerance (m)</span>
+              <button type="button" onclick="toggleHint('hintSnap')" class="text-sky-400 hover:text-sky-300" title="What is Cluster Tolerance?">
+                <i data-lucide="help-circle" class="w-3.5 h-3.5"></i>
+              </button>
+            </label>
+            <input type="number" id="snapTol" value="0.05" step="0.001" min="0.0001"
+              class="w-full bg-slate-950 border border-slate-700 focus:border-sky-500 rounded-lg px-3 py-2 text-sm font-mono text-white outline-none" />
+          </div>
+
+          <div>
+            <label class="text-xs text-slate-300 flex items-center justify-between mb-1">
+              <span>Min Error Area (m²)</span>
+              <button type="button" onclick="toggleHint('hintArea')" class="text-sky-400 hover:text-sky-300" title="What is Minimum Error Area?">
+                <i data-lucide="help-circle" class="w-3.5 h-3.5"></i>
+              </button>
+            </label>
+            <input type="number" id="minArea" value="1.0" step="0.1" min="0.001"
+              class="w-full bg-slate-950 border border-slate-700 focus:border-sky-500 rounded-lg px-3 py-2 text-sm font-mono text-white outline-none" />
+          </div>
+        </div>
+
+        <!-- Inline Expandable Parameter Hints -->
+        <div id="hintSnap" class="hidden p-3 rounded-lg bg-sky-950/50 border border-sky-800/60 text-xs text-slate-300 leading-relaxed">
+          <strong class="text-sky-300">Cluster / Snap Tolerance:</strong> Equivalent to ArcMap's XY Cluster Tolerance. Vertices closer than this distance snap together to absorb floating-point digitization jitter.
+          <ul class="mt-1 list-disc list-inside text-[11px] text-slate-400">
+            <li><strong>0.001 m (1 mm):</strong> Surveyed plots, utility/CAD data.</li>
+            <li><strong>0.05 m (5 cm):</strong> Village/Ward/Census boundaries (1:4K–1:10K).</li>
+            <li><strong>0.5–1.0 m:</strong> State/District generalization (1:50K+).</li>
+          </ul>
+        </div>
+
+        <div id="hintArea" class="hidden p-3 rounded-lg bg-emerald-950/40 border border-emerald-800/60 text-xs text-slate-300 leading-relaxed">
+          <strong class="text-emerald-300">Minimum Error Area (m²):</strong> Filters out mathematical micro-slivers below this area threshold so QC teams focus only on visible, actionable errors.
+          <ul class="mt-1 list-disc list-inside text-[11px] text-slate-400">
+            <li><strong>0.1 m²:</strong> Strict urban land parcel & footprint QC.</li>
+            <li><strong>1.0 m²:</strong> Standard administrative boundary QC.</li>
+            <li><strong>10–100 m²:</strong> Large regional/national layers.</li>
+          </ul>
+        </div>
+
+        <div>
+          <label class="text-xs text-slate-300 flex items-center justify-between mb-1">
+            <span>Sliver Filter — Polsby-Popper Compactness (0 = Off)</span>
+            <span class="text-[11px] font-mono text-slate-400">Default: 0.0005</span>
+          </label>
+          <input type="number" id="ppThresh" value="0.0005" step="0.0001" min="0" max="0.5"
+            class="w-full bg-slate-950 border border-slate-700 focus:border-sky-500 rounded-lg px-3 py-1.5 text-xs font-mono text-white outline-none" />
+        </div>
+
+        <!-- Rule Selection Checkboxes -->
+        <div>
+          <label class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block mb-2">Active Topology Rules</label>
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <label class="flex items-center gap-2 p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 cursor-pointer hover:border-rose-500/40">
+              <input type="checkbox" id="ruleOverlaps" checked class="accent-rose-500 w-4 h-4" />
+              <span>Must Not Overlap</span>
+            </label>
+            <label class="flex items-center gap-2 p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 cursor-pointer hover:border-amber-500/40">
+              <input type="checkbox" id="ruleGaps" checked class="accent-amber-500 w-4 h-4" />
+              <span>Must Not Have Gaps</span>
+            </label>
+            <label class="flex items-center gap-2 p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 cursor-pointer hover:border-purple-500/40">
+              <input type="checkbox" id="ruleInvalid" checked class="accent-purple-500 w-4 h-4" />
+              <span>Invalid / Self-Intersect</span>
+            </label>
+            <label class="flex items-center gap-2 p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 cursor-pointer hover:border-sky-500/40">
+              <input type="checkbox" id="ruleDuplicates" checked class="accent-sky-500 w-4 h-4" />
+              <span>Duplicate Polygons</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="flex gap-2 pt-1">
+          <button id="runBtn" disabled
+            class="flex-1 py-3 px-4 rounded-xl font-semibold text-sm text-white bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 disabled:opacity-45 disabled:cursor-not-allowed shadow-lg shadow-sky-500/20 flex items-center justify-center gap-2 transition">
+            <i data-lucide="play" class="w-4 h-4"></i>
+            <span id="runBtnText">Initializing Engine...</span>
+          </button>
+
+          <button id="cancelBtn" class="hidden px-4 py-3 rounded-xl font-semibold text-sm bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/40 flex items-center gap-1.5 transition">
+            <i data-lucide="square" class="w-4 h-4"></i>
+            <span>Cancel</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= RIGHT COLUMN: Live Pipeline, Results & Exports ================= -->
+    <section class="lg:col-span-7 space-y-5">
+
+      <!-- 3. Live Execution Monitor & Countdown Box -->
+      <div class="glass rounded-2xl p-5 shadow-xl">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+            <i data-lucide="activity" class="w-4 h-4 text-sky-400"></i>
+            Live Execution Pipeline
+          </h2>
+
+          <div class="flex items-center gap-3 text-xs font-mono">
+            <div class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-slate-300">
+              Elapsed: <span id="elapsedClock" class="text-white font-semibold">00:00</span>
+            </div>
+            <div class="px-2.5 py-1 rounded-lg bg-sky-500/10 border border-sky-500/30 text-sky-300">
+              ETA: <span id="etaClock" class="text-sky-200 font-semibold">--:--</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Master Progress Bar -->
+        <div class="mb-4">
+          <div class="flex justify-between text-xs mb-1.5">
+            <span id="liveStatusMsg" class="text-slate-300 truncate pr-4">Waiting for shapefile upload...</span>
+            <span id="progressPct" class="font-mono font-semibold text-sky-400">0%</span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+            <div id="progressBar" class="h-full w-0 bg-gradient-to-r from-sky-500 via-cyan-400 to-emerald-400 transition-all duration-300"></div>
+          </div>
+        </div>
+
+        <!-- 7-Step Visual Stage Tracker -->
+        <div id="stepsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs mb-3">
+          <!-- Populated dynamically -->
+        </div>
+
+        <!-- Collapsible Technical Console -->
+        <details class="group">
+          <summary class="text-xs text-slate-400 hover:text-slate-200 cursor-pointer flex items-center gap-1.5 select-none">
+            <i data-lucide="terminal" class="w-3.5 h-3.5"></i>
+            <span>Toggle Detailed Execution Log</span>
+          </summary>
+          <div id="consoleLog" class="custom-scroll mt-2 p-3 rounded-xl bg-slate-950 border border-slate-800 font-mono text-[11px] text-slate-300 h-36 overflow-y-auto whitespace-pre-wrap">Ready. Engine runs inside an isolated Web Worker so large files never freeze your tab.</div>
+        </details>
+      </div>
+
+      <!-- 4. Results Showcase & Export Center (Hidden until completion) -->
+      <div id="resultsSection" class="hidden space-y-5">
+
+        <!-- KPI Error Breakdown Cards -->
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <div class="glass rounded-xl p-3.5 border-l-4 border-l-white">
+            <div class="text-[11px] text-slate-400">Total Errors</div>
+            <div id="kpiTotal" class="text-2xl font-bold font-mono text-white mt-0.5">0</div>
+            <div id="kpiFeats" class="text-[10px] text-slate-500 mt-0.5">0 features checked</div>
+          </div>
+
+          <div class="glass rounded-xl p-3.5 border-l-4 border-l-rose-500">
+            <div class="text-[11px] text-rose-300">Overlaps</div>
+            <div id="kpiOverlaps" class="text-2xl font-bold font-mono text-rose-400 mt-0.5">0</div>
+            <div id="kpiOverlapArea" class="text-[10px] text-slate-400 font-mono mt-0.5">0 m²</div>
+          </div>
+
+          <div class="glass rounded-xl p-3.5 border-l-4 border-l-amber-500">
+            <div class="text-[11px] text-amber-300">Gaps</div>
+            <div id="kpiGaps" class="text-2xl font-bold font-mono text-amber-400 mt-0.5">0</div>
+            <div id="kpiGapArea" class="text-[10px] text-slate-400 font-mono mt-0.5">0 m²</div>
+          </div>
+
+          <div class="glass rounded-xl p-3.5 border-l-4 border-l-purple-500">
+            <div class="text-[11px] text-purple-300">Invalid Geom</div>
+            <div id="kpiInvalid" class="text-2xl font-bold font-mono text-purple-400 mt-0.5">0</div>
+            <div class="text-[10px] text-slate-400 mt-0.5">Self-intersect/rings</div>
+          </div>
+
+          <div class="glass rounded-xl p-3.5 border-l-4 border-l-sky-500 col-span-2 sm:col-span-1">
+            <div class="text-[11px] text-sky-300">Duplicates</div>
+            <div id="kpiDups" class="text-2xl font-bold font-mono text-sky-400 mt-0.5">0</div>
+            <div class="text-[10px] text-slate-400 mt-0.5">Stacked polygons</div>
+          </div>
+        </div>
+
+        <!-- Clean Dataset Banner (when 0 errors) -->
+        <div id="cleanBanner" class="hidden glass rounded-2xl p-6 text-center border border-emerald-500/40 bg-emerald-950/20">
+          <div class="w-12 h-12 mx-auto rounded-full bg-emerald-500/20 flex items-center justify-center mb-2">
+            <i data-lucide="check-circle-2" class="w-7 h-7 text-emerald-400"></i>
+          </div>
+          <h3 class="text-base font-bold text-emerald-300">Topology Clean — 0 Errors Detected!</h3>
+          <p class="text-xs text-slate-300 mt-1">All checked polygons passed within your selected cluster tolerance and minimum area thresholds.</p>
+        </div>
+
+        <!-- Comprehensive Export Options Hub -->
+        <div id="exportHub" class="glass rounded-2xl p-5 shadow-xl space-y-4">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <h3 class="text-sm font-semibold text-white flex items-center gap-2">
+              <i data-lucide="download" class="w-4 h-4 text-emerald-400"></i>
+              Export & Download Center
+            </h3>
+            <span id="crsSummaryBadge" class="text-[11px] font-mono text-slate-400">CRS: --</span>
+          </div>
+
+          <!-- Primary Export Row -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <button onclick="downloadAllZip()" class="p-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-left transition shadow-lg shadow-emerald-600/20">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold">Full Shapefile ZIP</span>
+                <i data-lucide="file-archive" class="w-4 h-4"></i>
+              </div>
+              <p class="text-[10px] text-emerald-100 mt-0.5">.shp, .shx, .dbf, .prj, .cpg</p>
+            </button>
+
+            <button onclick="saveToShapefileFolder()" class="p-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-left transition shadow-lg shadow-sky-600/20">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold">Save to Folder (Unzipped)</span>
+                <i data-lucide="folder-down" class="w-4 h-4"></i>
+              </div>
+              <p class="text-[10px] text-sky-100 mt-0.5">Writes direct to local PC folder</p>
+            </button>
+
+            <button onclick="downloadExcel()" class="p-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-left transition shadow-lg shadow-indigo-600/20">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold">Excel Report Only (.xlsx)</span>
+                <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+              </div>
+              <p class="text-[10px] text-indigo-100 mt-0.5">Multi-sheet QC summary + Lat/Lon</p>
+            </button>
+          </div>
+
+          <!-- Secondary Granular Exports -->
+          <div class="flex flex-wrap gap-2 pt-1 border-t border-slate-800">
+            <button id="btnOverlapsZip" onclick="downloadOverlapsZip()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 flex items-center gap-1.5 transition">
+              <i data-lucide="copy" class="w-3.5 h-3.5"></i> Overlaps-Only ZIP
+            </button>
+            <button id="btnGapsZip" onclick="downloadGapsZip()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 flex items-center gap-1.5 transition">
+              <i data-lucide="scan" class="w-3.5 h-3.5"></i> Gaps-Only ZIP
+            </button>
+            <button onclick="downloadGeoJSON()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5 transition">
+              <i data-lucide="globe" class="w-3.5 h-3.5 text-cyan-400"></i> GeoJSON (.geojson)
+            </button>
+            <button onclick="downloadCSV()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5 transition">
+              <i data-lucide="table" class="w-3.5 h-3.5 text-emerald-400"></i> CSV Table (.csv)
+            </button>
+          </div>
+        </div>
+
+        <!-- Interactive Map Showcase -->
+        <div id="mapCard" class="glass rounded-2xl p-4 shadow-xl">
+          <div class="flex items-center justify-between mb-2.5 flex-wrap gap-2">
+            <h3 class="text-sm font-semibold text-white flex items-center gap-2">
+              <i data-lucide="map" class="w-4 h-4 text-sky-400"></i>
+              Interactive Topology Error Map
+            </h3>
+            <div class="flex items-center gap-3 text-[11px]">
+              <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block"></span>Overlap</span>
+              <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-amber-400 inline-block"></span>Gap</span>
+              <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-purple-500 inline-block"></span>Invalid</span>
+              <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-sky-400 inline-block"></span>Duplicate</span>
+            </div>
+          </div>
+          <div id="map" class="w-full h-72 sm:h-80"></div>
+          <p id="mapNotice" class="hidden text-[11px] text-amber-300 mt-2"></p>
+        </div>
+
+        <!-- Filterable Error Explorer Table -->
+        <div id="tableCard" class="glass rounded-2xl p-5 shadow-xl">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 class="text-sm font-semibold text-white flex items-center gap-2">
+              <i data-lucide="list-filter" class="w-4 h-4 text-sky-400"></i>
+              Error Inspector <span class="text-xs font-normal text-slate-400">(click any row to zoom on map)</span>
+            </h3>
+            <div class="flex gap-2">
+              <select id="filterRule" onchange="renderTable()" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200">
+                <option value="ALL">All Error Types</option>
+                <option value="Must Not Overlap">Must Not Overlap</option>
+                <option value="Must Not Have Gaps">Must Not Have Gaps</option>
+                <option value="Invalid Geometry">Invalid Geometry</option>
+                <option value="Duplicate Geometry">Duplicate Geometry</option>
+              </select>
+              <input type="text" id="searchErr" oninput="renderTable()" placeholder="Search code / ID..."
+                class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white w-36 sm:w-44 outline-none focus:border-sky-500" />
+            </div>
+          </div>
+
+          <div class="custom-scroll overflow-x-auto max-h-80 border border-slate-800 rounded-xl">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-900/95 sticky top-0 text-slate-400 uppercase text-[10px]">
+                <tr>
+                  <th class="px-3 py-2.5">Error ID</th>
+                  <th class="px-3 py-2.5">Rule Type</th>
+                  <th class="px-3 py-2.5">Feature A</th>
+                  <th class="px-3 py-2.5">Feature B</th>
+                  <th class="px-3 py-2.5 text-right">Area (m²)</th>
+                  <th class="px-3 py-2.5 text-right">Perim (m)</th>
+                  <th class="px-3 py-2.5">Detail</th>
+                </tr>
+              </thead>
+              <tbody id="errorTableBody" class="divide-y divide-slate-800/80 font-mono"></tbody>
+            </table>
+          </div>
+          <p id="tableFoot" class="text-[11px] text-slate-400 mt-2"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ================= GIS STANDARDS & GUIDANCE MODAL ================= -->
+  <div id="guideModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass max-w-3xl w-full max-h-[88vh] overflow-y-auto custom-scroll rounded-2xl p-6 shadow-2xl space-y-5">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h2 class="text-base font-bold text-white flex items-center gap-2">
+          <i data-lucide="book-open" class="w-5 h-5 text-sky-400"></i>
+          GIS Topology Standards & Pre-Flight Checklist Guide
+        </h2>
+        <button onclick="toggleGuideModal(false)" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="space-y-2 text-xs text-slate-300">
+        <h3 class="text-sm font-semibold text-sky-300">1. Standard Parameter Matrix (Which Values to Use)</h3>
+        <div class="overflow-x-auto border border-slate-800 rounded-xl">
+          <table class="w-full text-left">
+            <thead class="bg-slate-900 text-slate-400 text-[11px]">
+              <tr>
+                <th class="p-2.5">Project Scale / Use Case</th>
+                <th class="p-2.5">Cluster Tolerance</th>
+                <th class="p-2.5">Min Error Area</th>
+                <th class="p-2.5">Why This Standard?</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800">
+              <tr>
+                <td class="p-2.5 font-semibold text-white">Cadastral / Land Survey / Utility</td>
+                <td class="p-2.5 font-mono text-sky-300">0.001 m (1 mm)</td>
+                <td class="p-2.5 font-mono text-emerald-300">0.05 – 0.1 m²</td>
+                <td class="p-2.5">High-precision CAD/DGPS plots where even tiny overlaps affect land area legality.</td>
+              </tr>
+              <tr class="bg-sky-500/5">
+                <td class="p-2.5 font-semibold text-sky-200">Census / Village / Ward / Municipal (Default)</td>
+                <td class="p-2.5 font-mono text-sky-300">0.05 m (5 cm)</td>
+                <td class="p-2.5 font-mono text-emerald-300">1.0 m²</td>
+                <td class="p-2.5">Ideal for 1:4,000–1:10,000 administrative boundaries. Eliminates floating-point hairlines while catching true boundary shifts.</td>
+              </tr>
+              <tr>
+                <td class="p-2.5 font-semibold text-white">District / State / Regional (1:50,000+)</td>
+                <td class="p-2.5 font-mono text-sky-300">0.5 m – 1.0 m</td>
+                <td class="p-2.5 font-mono text-emerald-300">10 – 100 m²</td>
+                <td class="p-2.5">Generalized boundaries digitized from topo sheets or medium-resolution imagery.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="grid sm:grid-cols-2 gap-4 text-xs text-slate-300">
+        <div class="p-3.5 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1.5">
+          <h4 class="font-semibold text-amber-300">Why `.prj` File Matters</h4>
+          <p>The <code>.prj</code> file defines your Coordinate Reference System (CRS). If missing, GIS tools cannot know whether coordinates are in degrees (WGS84) or meters (UTM). TopoGuard auto-detects Lat/Lon bounds as a fallback, but always export with a valid <code>.prj</code> for 100% metric accuracy.</p>
+        </div>
+        <div class="p-3.5 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1.5">
+          <h4 class="font-semibold text-rose-300">Why `.lock` / `.sr.lock` Files Appear</h4>
+          <p>ArcMap and ArcGIS Pro create temporary <code>.lock</code> files whenever a shapefile is open. Zipping a folder while ArcGIS is open can capture unsaved edits or corrupted indexes. Close ArcGIS before zipping—TopoGuard automatically ignores lock files if detected.</p>
+        </div>
+      </div>
+
+      <div class="p-3.5 rounded-xl bg-slate-900/70 border border-slate-800 text-xs text-slate-300">
+        <h4 class="font-semibold text-emerald-300 mb-1">Understanding All 4 Detected Error Categories</h4>
+        <ul class="space-y-1 list-disc list-inside">
+          <li><strong class="text-rose-400">Must Not Overlap:</strong> Two neighboring polygons share interior area above your minimum threshold.</li>
+          <li><strong class="text-amber-400">Must Not Have Gaps:</strong> Unassigned empty voids/holes enclosed between adjacent polygons.</li>
+          <li><strong class="text-purple-400">Invalid Geometry:</strong> Self-intersecting rings ("bowties"), inverted holes, or corrupt vertices that break ArcMap/QGIS geoprocessing.</li>
+          <li><strong class="text-sky-400">Duplicate Geometry:</strong> Stacked/identical polygons occupying ≥98.5% of the exact same footprint.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    lucide.createIcons();
+
+    const STEPS_META = [
+      { id: 1, title: "Extract & Filter ZIP" },
+      { id: 2, title: "Read Layer & UTM CRS" },
+      { id: 3, title: "Repair & Grid Snapping" },
+      { id: 4, title: "Invalid Geometry Scan" },
+      { id: 5, title: "Must Not Have Gaps" },
+      { id: 6, title: "Overlaps & Duplicates" },
+      { id: 7, title: "Package Output Bundles" }
+    ];
+
+    let worker = null;
+    let engineReady = false;
+    let selectedFile = null;
+    let preflightPass = false;
+    let isRunning = false;
+
+    let lastResult = null;
+    let leafletMap = null;
+    let errorLayerGroup = null;
+    let layerByErrId = {};
+
+    // Live countdown & elapsed clock state
+    let clockInterval = null;
+    let runStartMs = 0;
+    let currentEtaSec = null;
+
+    // Render initial 7 steps
+    function renderSteps(activeStep = 0, stepStates = {}) {
+      const grid = document.getElementById("stepsGrid");
+      grid.innerHTML = STEPS_META.map(s => {
+        const st = stepStates[s.id] || "pending";
+        let iconHtml = `<span class="w-4 h-4 rounded-full border border-slate-600 text-[10px] flex items-center justify-center text-slate-500">${s.id}</span>`;
+        let cls = "border-slate-800 bg-slate-900/40 text-slate-400";
+        if (st === "active") {
+          iconHtml = `<span class="w-4 h-4 rounded-full bg-sky-500 step-pulse flex items-center justify-center text-[10px] text-white font-bold">${s.id}</span>`;
+          cls = "border-sky-500/60 bg-sky-500/10 text-sky-200 font-medium";
+        } else if (st === "done") {
+          iconHtml = `<span class="w-4 h-4 rounded-full bg-emerald-500 flex items-center justify-center text-white text-[10px]">✓</span>`;
+          cls = "border-emerald-500/30 bg-emerald-500/10 text-emerald-300";
+        }
+        return `<div class="flex items-center gap-2.5 px-3 py-2 rounded-lg border ${cls} transition">
+          ${iconHtml}
+          <span class="truncate">${s.title}</span>
+        </div>`;
+      }).join("");
+    }
+    let currentStepStates = {};
+    renderSteps();
+
+    function appendLog(msg) {
+      const el = document.getElementById("consoleLog");
+      const ts = new Date().toLocaleTimeString();
+      el.textContent += `\n[${ts}] ${msg}`;
+      el.scrollTop = el.scrollHeight;
+    }
+
+    function fmtTime(sec) {
+      if (sec == null || sec < 0 || !isFinite(sec)) return "--:--";
+      const s = Math.ceil(sec);
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+    }
+
+    function startClocks(initialEta) {
+      stopClocks();
+      runStartMs = Date.now();
+      currentEtaSec = initialEta;
+      document.getElementById("elapsedClock").textContent = "00:00";
+      document.getElementById("etaClock").textContent = fmtTime(currentEtaSec);
+
+      clockInterval = setInterval(() => {
+        const elapsed = (Date.now() - runStartMs) / 1000;
+        document.getElementById("elapsedClock").textContent = fmtTime(elapsed);
+        if (currentEtaSec !== null && currentEtaSec > 0) {
+          currentEtaSec = Math.max(0, currentEtaSec - 1);
+          document.getElementById("etaClock").textContent = fmtTime(currentEtaSec);
+        }
+      }, 1000);
+    }
+
+    function stopClocks() {
+      if (clockInterval) {
+        clearInterval(clockInterval);
+        clockInterval = null;
+      }
+    }
+
+    // ==================== Web Worker Lifecycle ====================
+    function spawnWorker() {
+      if (worker) worker.terminate();
+      engineReady = false;
+      updateRunButton();
+
+      const pill = document.getElementById("enginePill");
+      const dot = document.getElementById("engineDot");
+      const txt = document.getElementById("engineText");
+      pill.className = "flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-300 border border-amber-500/30";
+      dot.className = "w-2 h-2 rounded-full bg-amber-400 animate-pulse";
+      txt.textContent = "Loading GIS Engine...";
+
+      worker = new Worker("./worker.js");
+
+      worker.onmessage = (e) => {
+        const msg = e.data;
+        if (msg.type === "init_status") {
+          txt.textContent = msg.msg;
+          appendLog(msg.msg);
+        } else if (msg.type === "init_ready") {
+          engineReady = true;
+          pill.className = "flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/30";
+          dot.className = "w-2 h-2 rounded-full bg-emerald-400";
+          txt.textContent = "GIS Engine Ready";
+          appendLog("WebAssembly GIS Engine initialized in background Web Worker.");
+          updateRunButton();
+        } else if (msg.type === "init_error") {
+          pill.className = "flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-rose-500/10 text-rose-300 border border-rose-500/30";
+          dot.className = "w-2 h-2 rounded-full bg-rose-400";
+          txt.textContent = "Engine Load Failed";
+          appendLog("INIT ERROR: " + msg.error);
+        } else if (msg.type === "progress") {
+          currentStepStates[msg.step] = msg.status;
+          renderSteps(msg.step, currentStepStates);
+          document.getElementById("progressBar").style.width = `${Math.min(100, msg.pct)}%`;
+          document.getElementById("progressPct").textContent = `${Math.round(msg.pct)}%`;
+          document.getElementById("liveStatusMsg").textContent = msg.msg;
+          if (msg.eta >= 0) {
+            currentEtaSec = msg.eta;
+            document.getElementById("etaClock").textContent = fmtTime(currentEtaSec);
+          }
+          appendLog(`[Step ${msg.step}] ${msg.msg}`);
+        } else if (msg.type === "run_complete") {
+          isRunning = false;
+          stopClocks();
+          document.getElementById("etaClock").textContent = "00:00";
+          document.getElementById("cancelBtn").classList.add("hidden");
+          updateRunButton();
+          handleResults(msg);
+        } else if (msg.type === "run_error") {
+          isRunning = false;
+          stopClocks();
+          document.getElementById("cancelBtn").classList.add("hidden");
+          document.getElementById("liveStatusMsg").textContent = "Error: " + msg.error;
+          appendLog("EXECUTION ERROR: " + msg.error);
+          updateRunButton();
+        }
+      };
+    }
+
+    spawnWorker();
+
+    // ==================== Instant Pre-Flight Archive Inspection ====================
+    const zipInput = document.getElementById("zipInput");
+    const dropZone = document.getElementById("dropZone");
+
+    ["dragenter", "dragover"].forEach(ev => {
+      dropZone.addEventListener(ev, (e) => {
+        e.preventDefault();
+        dropZone.classList.add("border-sky-400", "bg-sky-500/10");
+      });
+    });
+    ["dragleave", "drop"].forEach(ev => {
+      dropZone.addEventListener(ev, (e) => {
+        e.preventDefault();
+        dropZone.classList.remove("border-sky-400", "bg-sky-500/10");
+      });
+    });
+    dropZone.addEventListener("drop", (e) => {
+      if (e.dataTransfer.files.length) {
+        zipInput.files = e.dataTransfer.files;
+        inspectZipFile(e.dataTransfer.files[0]);
+      }
+    });
+    zipInput.addEventListener("change", (e) => {
+      if (e.target.files.length) inspectZipFile(e.target.files[0]);
+    });
+
+    async function inspectZipFile(file) {
+      selectedFile = file;
+      preflightPass = false;
+      document.getElementById("dropLabel").innerHTML = `<span class="text-sky-300 font-semibold">${file.name}</span> <span class="text-slate-400">(${(file.size / (1024 * 1024)).toFixed(2)} MB)</span>`;
+
+      const panel = document.getElementById("preflightPanel");
+      const list = document.getElementById("checkpointList");
+      const multiWrap = document.getElementById("multiShpWrap");
+      const selector = document.getElementById("shpSelector");
+
+      panel.classList.remove("hidden");
+      list.innerHTML = `<li class="text-slate-400">Inspecting ZIP contents...</li>`;
+
+      try {
+        const zip = await JSZip.loadAsync(file);
+        const entries = Object.values(zip.files).filter(f => !f.dir && !f.name.includes("__MACOSX"));
+        const namesLower = entries.map(f => f.name.toLowerCase());
+
+        const shpEntries = entries.filter(f => f.name.toLowerCase().endsWith(".shp"));
+        const hasShp = shpEntries.length > 0;
+        const hasShx = namesLower.some(n => n.endsWith(".shx"));
+        const hasDbf = namesLower.some(n => n.endsWith(".dbf"));
+        const hasPrj = namesLower.some(n => n.endsWith(".prj"));
+        const hasCpg = namesLower.some(n => n.endsWith(".cpg"));
+        const lockFiles = entries.filter(f => f.name.toLowerCase().endsWith(".lock") || f.name.toLowerCase().endsWith(".sr.lock"));
+
+        // Handle multiple .shp files
+        if (shpEntries.length > 1) {
+          multiWrap.classList.remove("hidden");
+          selector.innerHTML = shpEntries.map(f => `<option value="${f.name}">${f.name}</option>`).join("");
+        } else {
+          multiWrap.classList.add("hidden");
+          selector.innerHTML = shpEntries.length === 1 ? `<option value="${shpEntries[0].name}">${shpEntries[0].name}</option>` : "";
+        }
+
+        // Estimate processing time from uncompressed .shp bytes
+        const shpSizeMB = shpEntries.length
+          ? (shpEntries[0]._data?.uncompressedSize || file.size * 2) / (1024 * 1024)
+          : file.size / (1024 * 1024);
+
+        let estText = "~5–15 sec";
+        let sizeNote = "Optimal size for fast browser validation.";
+        if (shpSizeMB > 30) {
+          estText = "~1.5–4 min";
+          sizeNote = `Large shapefile (~${shpSizeMB.toFixed(1)} MB uncompressed). Runs smoothly in Web Worker.`;
+        } else if (shpSizeMB > 10) {
+          estText = "~30–90 sec";
+          sizeNote = `Medium-large shapefile (~${shpSizeMB.toFixed(1)} MB uncompressed).`;
+        } else if (shpSizeMB > 3) {
+          estText = "~15–35 sec";
+          sizeNote = `Standard shapefile (~${shpSizeMB.toFixed(1)} MB uncompressed).`;
+        }
+        document.getElementById("estTimeBadge").textContent = `Est: ${estText}`;
+
+        const checks = [
+          {
+            ok: hasShp, type: hasShp ? "pass" : "fail",
+            text: hasShp ? `Geometry file (.shp) detected (${shpEntries.length} layer${shpEntries.length > 1 ? "s" : ""})` : "Missing .shp geometry file (Required!)"
+          },
+          {
+            ok: hasShx && hasDbf, type: (hasShx && hasDbf) ? "pass" : "fail",
+            text: (hasShx && hasDbf) ? "Index (.shx) & Attributes (.dbf) verified" : `Missing required sidecar: ${!hasShx ? ".shx " : ""}${!hasDbf ? ".dbf" : ""}`
+          },
+          {
+            ok: hasPrj, type: hasPrj ? "pass" : "warn",
+            text: hasPrj ? "Projection (.prj) found — automatic UTM metric conversion ready" : "Missing .prj file! Will auto-detect WGS84 bounds or assume planar meters."
+          },
+          {
+            ok: lockFiles.length === 0, type: lockFiles.length === 0 ? "pass" : "warn",
+            text: lockFiles.length === 0 ? "No ArcGIS .lock / .sr.lock files detected" : `Found ${lockFiles.length} .lock file(s)! Close ArcMap/ArcPro before zipping (will auto-skip locks).`
+          },
+          {
+            ok: true, type: hasCpg ? "pass" : "info",
+            text: `${sizeNote}${hasCpg ? " • Encoding (.cpg) present." : ""}`
+          }
+        ];
+
+        list.innerHTML = checks.map(c => {
+          const styles = {
+            pass: "text-emerald-300 bg-emerald-500/10 border-emerald-500/25",
+            warn: "text-amber-300 bg-amber-500/10 border-amber-500/30",
+            fail: "text-rose-300 bg-rose-500/10 border-rose-500/30",
+            info: "text-slate-300 bg-slate-800/60 border-slate-700/60"
+          }[c.type];
+          const badge = { pass: "PASS", warn: "WARN", fail: "FAIL", info: "INFO" }[c.type];
+          return `<li class="flex items-start gap-2 px-2.5 py-1.5 rounded-lg border ${styles}">
+            <span class="font-mono text-[10px] font-bold mt-0.5">[${badge}]</span>
+            <span>${c.text}</span>
+          </li>`;
+        }).join("");
+
+        preflightPass = hasShp && hasShx && hasDbf;
+        updateRunButton();
+      } catch (err) {
+        list.innerHTML = `<li class="px-2.5 py-2 rounded-lg border text-rose-300 bg-rose-500/10 border-rose-500/30">[FAIL] Invalid or corrupted ZIP file: ${err.message}</li>`;
+        preflightPass = false;
+        updateRunButton();
+      }
+    }
+
+    function updateRunButton() {
+      const btn = document.getElementById("runBtn");
+      const txt = document.getElementById("runBtnText");
+      if (!engineReady) {
+        btn.disabled = true;
+        txt.textContent = "Initializing WebAssembly Engine...";
+      } else if (isRunning) {
+        btn.disabled = true;
+        txt.textContent = "Validating Topology in Background...";
+      } else if (!selectedFile) {
+        btn.disabled = true;
+        txt.textContent = "Upload a .zip Shapefile to Start";
+      } else if (!preflightPass) {
+        btn.disabled = true;
+        txt.textContent = "Fix Pre-Flight Errors (.shp/.shx/.dbf)";
+      } else {
+        btn.disabled = false;
+        txt.textContent = "Run Topology QC";
+      }
+    }
+
+    // ==================== Execute & Cancel ====================
+    document.getElementById("runBtn").addEventListener("click", async () => {
+      if (!selectedFile || !engineReady || !preflightPass) return;
+
+      isRunning = true;
+      currentStepStates = {};
+      renderSteps();
+      document.getElementById("resultsSection").classList.add("hidden");
+      document.getElementById("progressBar").style.width = "2%";
+      document.getElementById("progressPct").textContent = "2%";
+      document.getElementById("liveStatusMsg").textContent = "Sending archive to background worker...";
+      document.getElementById("consoleLog").textContent = "Starting TopoGuard v2.0 execution...";
+      document.getElementById("cancelBtn").classList.remove("hidden");
+      updateRunButton();
+
+      const rules = {
+        overlaps: document.getElementById("ruleOverlaps").checked,
+        gaps: document.getElementById("ruleGaps").checked,
+        invalid: document.getElementById("ruleInvalid").checked,
+        duplicates: document.getElementById("ruleDuplicates").checked
+      };
+
+      const arrayBuffer = await selectedFile.arrayBuffer();
+      startClocks(Math.max(8, Math.round(selectedFile.size / (1024 * 120))));
+
+      worker.postMessage({
+        type: "run",
+        zipBuffer: arrayBuffer,
+        selectedShp: document.getElementById("shpSelector").value || "",
+        snapTol: parseFloat(document.getElementById("snapTol").value) || 0.05,
+        minArea: parseFloat(document.getElementById("minArea").value) || 1.0,
+        ppThresh: parseFloat(document.getElementById("ppThresh").value) || 0.0,
+        rules
+      }, [arrayBuffer]);
+    });
+
+    document.getElementById("cancelBtn").addEventListener("click", () => {
+      if (!isRunning) return;
+      isRunning = false;
+      stopClocks();
+      document.getElementById("cancelBtn").classList.add("hidden");
+      document.getElementById("liveStatusMsg").textContent = "Job cancelled by user. Restarting fresh GIS Worker...";
+      appendLog("Job aborted by user. Respawning background worker...");
+      spawnWorker();
+    });
+
+    // ==================== Render Results, Map & Table ====================
+    function handleResults(data) {
+      lastResult = data;
+      const s = data.summary;
+
+      document.getElementById("resultsSection").classList.remove("hidden");
+      document.getElementById("kpiTotal").textContent = s.total_errors.toLocaleString();
+      document.getElementById("kpiFeats").textContent = `${s.total_features.toLocaleString()} polygons • ${s.elapsed_sec}s`;
+      document.getElementById("kpiOverlaps").textContent = s.counts.overlaps.toLocaleString();
+      document.getElementById("kpiOverlapArea").textContent = formatArea(s.areas_sqm.overlaps);
+      document.getElementById("kpiGaps").textContent = s.counts.gaps.toLocaleString();
+      document.getElementById("kpiGapArea").textContent = formatArea(s.areas_sqm.gaps);
+      document.getElementById("kpiInvalid").textContent = s.counts.invalid.toLocaleString();
+      document.getElementById("kpiDups").textContent = s.counts.duplicates.toLocaleString();
+      document.getElementById("crsSummaryBadge").textContent = `CRS: ${s.crs_label} • ID: ${s.id_field}`;
+
+      const hasErrors = s.total_errors > 0;
+      document.getElementById("cleanBanner").classList.toggle("hidden", hasErrors);
+      document.getElementById("exportHub").classList.toggle("hidden", !hasErrors);
+      document.getElementById("mapCard").classList.toggle("hidden", !hasErrors);
+      document.getElementById("tableCard").classList.toggle("hidden", !hasErrors);
+
+      if (hasErrors) {
+        document.getElementById("btnOverlapsZip").classList.toggle("hidden", !data.files.overlapsZip);
+        document.getElementById("btnGapsZip").classList.toggle("hidden", !data.files.gapsZip);
+        renderMap(data.mapGeojson, s);
+        renderTable();
+      }
+      lucide.createIcons();
+    }
+
+    function formatArea(sqm) {
+      if (sqm >= 10000) return `${(sqm / 10000).toFixed(2)} ha`;
+      return `${Number(sqm).toLocaleString()} m²`;
+    }
+
+    function getRuleColor(rule) {
+      if (rule === "Must Not Overlap") return "#f43f5e";
+      if (rule === "Must Not Have Gaps") return "#f59e0b";
+      if (rule === "Invalid Geometry") return "#a855f7";
+      if (rule === "Duplicate Geometry") return "#38bdf8";
+      return "#94a3b8";
+    }
+
+    function renderMap(mapGeojson, summary) {
+      const notice = document.getElementById("mapNotice");
+      if (!summary.has_map) {
+        notice.textContent = "Map preview unavailable because no valid CRS (.prj) or geographic coordinates were detected. Your Shapefile & Excel downloads are ready above.";
+        notice.classList.remove("hidden");
+        return;
+      }
+
+      if (summary.map_truncated) {
+        notice.textContent = "Showing first 4,000 error polygons on map for smooth rendering. All errors are included in your downloads.";
+        notice.classList.remove("hidden");
+      } else {
+        notice.classList.add("hidden");
+      }
+
+      if (!leafletMap) {
+        leafletMap = L.map("map", { preferCanvas: true }).setView([22.57, 88.36], 7);
+        const darkTiles = L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+          attribution: "&copy; OpenStreetMap &copy; CARTO", maxZoom: 20
+        }).addTo(leafletMap);
+        const osmTiles = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          attribution: "&copy; OpenStreetMap", maxZoom: 20
+        });
+        const satTiles = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+          attribution: "&copy; Esri", maxZoom: 19
+        });
+        L.control.layers({ "Dark GIS": darkTiles, "OpenStreetMap": osmTiles, "Esri Satellite": satTiles }).addTo(leafletMap);
+      }
+
+      if (errorLayerGroup) {
+        leafletMap.removeLayer(errorLayerGroup);
+      }
+      layerByErrId = {};
+
+      errorLayerGroup = L.geoJSON(mapGeojson, {
+        style: (feat) => {
+          const c = getRuleColor(feat.properties.rule);
+          return { color: c, weight: 2, fillColor: c, fillOpacity: 0.45 };
+        },
+        onEachFeature: (feat, layer) => {
+          const p = feat.properties;
+          layerByErrId[p.err_id] = layer;
+          layer.bindPopup(`
+            <div style="font-family:Inter,sans-serif;font-size:12px;line-height:1.45;">
+              <strong style="color:${getRuleColor(p.rule)}">${p.err_id} — ${p.rule}</strong><br/>
+              <b>Feature A:</b> ${p.feat_a_cod}<br/>
+              <b>Feature B:</b> ${p.feat_b_cod}<br/>
+              <b>Area:</b> ${p.area_sqm} m² | <b>Perim:</b> ${p.perim_m} m<br/>
+              <span style="color:#64748b">${p.detail}</span>
+            </div>
+          `);
+        }
+      }).addTo(leafletMap);
+
+      setTimeout(() => {
+        leafletMap.invalidateSize();
+        const bounds = errorLayerGroup.getBounds();
+        if (bounds.isValid()) leafletMap.fitBounds(bounds, { padding: [25, 25], maxZoom: 16 });
+      }, 150);
+    }
+
+    function renderTable() {
+      if (!lastResult) return;
+      const filterRule = document.getElementById("filterRule").value;
+      const q = document.getElementById("searchErr").value.trim().toLowerCase();
+
+      const filtered = lastResult.rows.filter(r => {
+        if (filterRule !== "ALL" && r.rule !== filterRule) return false;
+        if (q && !(
+          r.err_id.toLowerCase().includes(q) ||
+          r.feat_a_cod.toLowerCase().includes(q) ||
+          r.feat_b_cod.toLowerCase().includes(q) ||
+          r.detail.toLowerCase().includes(q)
+        )) return false;
+        return true;
+      });
+
+      const shown = filtered.slice(0, 300);
+      const tbody = document.getElementById("errorTableBody");
+
+      tbody.innerHTML = shown.map(r => {
+        const badgeStyle = {
+          "Must Not Overlap": "bg-rose-500/15 text-rose-300 border-rose-500/30",
+          "Must Not Have Gaps": "bg-amber-500/15 text-amber-300 border-amber-500/30",
+          "Invalid Geometry": "bg-purple-500/15 text-purple-300 border-purple-500/30",
+          "Duplicate Geometry": "bg-sky-500/15 text-sky-300 border-sky-500/30"
+        }[r.rule] || "bg-slate-800 text-slate-300 border-slate-700";
+
+        return `<tr onclick="zoomToError('${r.err_id}')" class="hover:bg-sky-500/10 cursor-pointer transition">
+          <td class="px-3 py-2 text-sky-300 font-semibold">${r.err_id}</td>
+          <td class="px-3 py-2"><span class="px-2 py-0.5 rounded text-[10px] border ${badgeStyle} font-sans font-medium">${r.rule}</span></td>
+          <td class="px-3 py-2 text-slate-200">${r.feat_a_cod}</td>
+          <td class="px-3 py-2 text-slate-400">${r.feat_b_cod}</td>
+          <td class="px-3 py-2 text-right text-slate-200">${r.area_sqm}</td>
+          <td class="px-3 py-2 text-right text-slate-400">${r.perim_m}</td>
+          <td class="px-3 py-2 text-slate-400 font-sans text-[11px]">${r.detail}</td>
+        </tr>`;
+      }).join("");
+
+      document.getElementById("tableFoot").textContent =
+        `Showing ${shown.length} of ${filtered.length.toLocaleString()} matching errors (total ${lastResult.rows.length.toLocaleString()}). Export Excel/CSV for full table.`;
+    }
+
+    function zoomToError(errId) {
+      const layer = layerByErrId[errId];
+      if (layer && leafletMap) {
+        leafletMap.fitBounds(layer.getBounds(), { maxZoom: 18, padding: [40, 40] });
+        layer.openPopup();
+        document.getElementById("mapCard").scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }
+
+    // ==================== Export Functions ====================
+    function triggerBlobDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function downloadAllZip() {
+      if (!lastResult?.files?.allZip) return;
+      triggerBlobDownload(new Blob([lastResult.files.allZip], { type: "application/zip" }), "topology_errors.zip");
+    }
+
+    function downloadOverlapsZip() {
+      if (!lastResult?.files?.overlapsZip) return;
+      triggerBlobDownload(new Blob([lastResult.files.overlapsZip], { type: "application/zip" }), "topology_overlaps_only.zip");
+    }
+
+    function downloadGapsZip() {
+      if (!lastResult?.files?.gapsZip) return;
+      triggerBlobDownload(new Blob([lastResult.files.gapsZip], { type: "application/zip" }), "topology_gaps_only.zip");
+    }
+
+    async function saveToShapefileFolder() {
+      if (!lastResult?.files?.folderFiles?.length) return;
+
+      if (window.showDirectoryPicker) {
+        try {
+          const dirHandle = await window.showDirectoryPicker({ mode: "readwrite" });
+          const subDir = await dirHandle.getDirectoryHandle("Arc_Topology_Errors", { create: true });
+          for (const f of lastResult.files.folderFiles) {
+            const fileHandle = await subDir.getFileHandle(f.name, { create: true });
+            const writable = await fileHandle.createWritable();
+            await writable.write(f.bytes);
+            await writable.close();
+          }
+          alert(`Saved ${lastResult.files.folderFiles.length} unpacked shapefile files into folder "Arc_Topology_Errors"!`);
+        } catch (err) {
+          if (err.name !== "AbortError") alert("Could not write folder: " + err.message);
+        }
+      } else {
+        alert("Direct Folder Saving is supported in Chrome/Edge. Downloading unpacked files individually instead...");
+        for (const f of lastResult.files.folderFiles) {
+          triggerBlobDownload(new Blob([f.bytes]), f.name);
+        }
+      }
+    }
+
+    function downloadExcel() {
+      if (!lastResult) return;
+      const s = lastResult.summary;
+      const wb = XLSX.utils.book_new();
+
+      // Sheet 1: Executive Summary
+      const summaryData = [
+        ["TopoGuard GIS — Topology QC Executive Report", ""],
+        ["Generated At", new Date().toLocaleString()],
+        ["Input Shapefile", s.input_shp],
+        ["CRS / Projection", s.crs_label],
+        ["ID Column Used", s.id_field],
+        ["Total Polygons Analyzed", s.total_features],
+        ["Cluster Tolerance (m)", s.snap_tol],
+        ["Minimum Error Area (m²)", s.min_area],
+        ["Polsby-Popper Threshold", s.pp_thresh],
+        ["Processing Time (sec)", s.elapsed_sec],
+        ["", ""],
+        ["Error Category", "Error Count", "Total Area (m²)"],
+        ["Must Not Overlap", s.counts.overlaps, s.areas_sqm.overlaps],
+        ["Must Not Have Gaps", s.counts.gaps, s.areas_sqm.gaps],
+        ["Invalid Geometry", s.counts.invalid, s.areas_sqm.invalid],
+        ["Duplicate Geometry", s.counts.duplicates, s.areas_sqm.duplicates],
+        ["TOTAL ERRORS", s.total_errors, ""]
+      ];
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(summaryData), "Executive_Summary");
+
+      // Sheet 2: All Errors
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(lastResult.rows), "All_Topology_Errors");
+
+      // Sheet 3: Overlaps Only
+      const ov = lastResult.rows.filter(r => r.rule === "Must Not Overlap");
+      if (ov.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ov), "Overlaps_Only");
+
+      // Sheet 4: Gaps Only
+      const gp = lastResult.rows.filter(r => r.rule === "Must Not Have Gaps");
+      if (gp.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(gp), "Gaps_Only");
+
+      // Sheet 5: Invalid & Duplicates
+      const invDup = lastResult.rows.filter(r => r.rule === "Invalid Geometry" || r.rule === "Duplicate Geometry");
+      if (invDup.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(invDup), "Invalid_and_Duplicates");
+
+      XLSX.writeFile(wb, "Topology_QC_Report.xlsx");
+    }
+
+    function downloadGeoJSON() {
+      if (!lastResult?.geojson) return;
+      const blob = new Blob([JSON.stringify(lastResult.geojson)], { type: "application/geo+json" });
+      triggerBlobDownload(blob, "topology_errors.geojson");
+    }
+
+    function downloadCSV() {
+      if (!lastResult?.rows?.length) return;
+      const ws = XLSX.utils.json_to_sheet(lastResult.rows);
+      const csv = XLSX.utils.sheet_to_csv(ws);
+      triggerBlobDownload(new Blob([csv], { type: "text/csv;charset=utf-8;" }), "topology_errors.csv");
+    }
+
+    // ==================== UI Helpers ====================
+    function applyPreset(snap, area, pp, key) {
+      document.getElementById("snapTol").value = snap;
+      document.getElementById("minArea").value = area;
+      document.getElementById("ppThresh").value = pp;
+      document.querySelectorAll(".preset-btn").forEach(b => {
+        b.className = "preset-btn px-2 py-2 rounded-lg border border-slate-700 bg-slate-900/70 hover:border-sky-500/60 text-left transition";
+      });
+      const active = document.getElementById("preset-" + key);
+      if (active) {
+        active.className = "preset-btn px-2 py-2 rounded-lg border border-sky-500 bg-sky-500/15 text-left transition";
+      }
+    }
+
+    function toggleHint(id) {
+      document.getElementById(id).classList.toggle("hidden");
+    }
+
+    function toggleGuideModal(show) {
+      document.getElementById("guideModal").classList.toggle("hidden", !show);
+      lucide.createIcons();
+    }
+  </script>
+</body>
+</html>
