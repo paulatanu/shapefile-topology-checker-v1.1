@@ -888,6 +888,7 @@
     function handleResults(data) {
       lastResult = data;
       const s = data.summary;
+      logUsageToSheet(s);
 
       document.getElementById("resultsSection").classList.remove("hidden");
       document.getElementById("kpiTotal").textContent = s.total_errors.toLocaleString();
@@ -1171,6 +1172,29 @@
     function toggleGuideModal(show) {
       document.getElementById("guideModal").classList.toggle("hidden", !show);
       lucide.createIcons();
+    }
+    // ==================== Google Sheets Usage Logger ====================
+    const LOG_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbyRWqD7Lw7bKCwJS0nasBV52yJNyx2H_FSyVUjWtUq9atDhgzO5Cr3DHF6wcx57WY5U/exec";
+
+    function logUsageToSheet(summary) {
+      const payload = {
+        userName: localStorage.getItem("tg_user_name") || "Anonymous",
+        userOrg: localStorage.getItem("tg_user_org") || "N/A",
+        fileName: summary.input_shp,
+        polygons: summary.total_features,
+        totalErrors: summary.total_errors,
+        overlaps: summary.counts.overlaps,
+        gaps: summary.counts.gaps,
+        elapsedSec: summary.elapsed_sec,
+        userAgent: navigator.userAgent
+      };
+
+      fetch(LOG_WEBHOOK_URL, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload)
+      }).catch(() => {});
     }
   </script>
 </body>
